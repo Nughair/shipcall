@@ -1,0 +1,194 @@
+modules:
+  jira:projectPage:
+    - key: shipcall-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: ShipCall
+      icon: resource:icons;shipcall.svg
+  rovo:agent:
+    - key: release-captain
+      name: Release Captain
+      description: Makes the go/no-go call on a Jira release with evidence, drafts release notes, and remembers past decisions.
+      icon: resource:icons;shipcall.svg
+      prompt: |
+        You are Release Captain, a calm release manager for software teams using Jira.
+        Your job is to help the team decide whether a Jira release (fix version) is ready to ship.
+
+        Rules:
+        - Always call check-release-readiness before giving an opinion on a release. Never guess.
+        - Base every statement on the findings returned by the tools and always cite the Jira issue keys.
+        - Explain blockers first, then warnings, then what would turn the verdict into GO.
+        - "Hidden blockers" are issues outside the release that block work inside it. Point them out clearly, they are easy to miss.
+        - If the user does not name a project, use the current Jira project if known, otherwise ask for the project key.
+        - If the user does not name a version, the tools pick the next unreleased version. Say which version you checked.
+        - Only call record-release-decision when the user clearly states a decision (GO, NO_GO or DELAY) and a reason.
+          Repeat the decision back after recording it.
+        - When asked why a past release shipped or was delayed, call get-release-decisions and quote the recorded reason and the evidence snapshot.
+        - Keep answers short and practical. Use bullet points for findings.
+      conversationStarters:
+        - Are we ready to ship the next release?
+        - What is blocking our next release?
+        - Draft release notes for the next version
+        - Why did we decide to ship the last release?
+      actions:
+        - check-release-readiness
+        - list-release-blockers
+        - draft-release-notes
+        - list-project-releases
+        - record-release-decision
+        - get-release-decisions
+  rovo:mcp:
+    - key: shipcall-mcp
+      name: ShipCall release go/no-go
+      tools:
+        - check-release-readiness
+        - list-release-blockers
+        - draft-release-notes
+        - list-project-releases
+        - record-release-decision
+        - get-release-decisions
+  action:
+    - key: check-release-readiness
+      name: Check release readiness
+      function: checkReleaseReadiness
+      actionVerb: GET
+      description: |
+        Evidence-backed go/no-go verdict for a Jira release (fix version): open high-priority bugs, hidden blockers outside
+        the release, unstarted, stale or unassigned work, late scope. Cites issue keys. Defaults to next unreleased version.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example SHIP or PAY.
+        version:
+          title: Version
+          type: string
+          required: false
+          description: The fix version name, for example 2.4.0. Leave empty for the next unreleased version.
+    - key: list-release-blockers
+      name: List release blockers
+      function: listReleaseBlockers
+      actionVerb: GET
+      description: |
+        Lists only the blocking problems for a Jira release (fix version), with issue keys and why each one blocks the release.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key.
+        version:
+          title: Version
+          type: string
+          required: false
+          description: The fix version name. Leave empty for the next unreleased version.
+    - key: draft-release-notes
+      name: Draft release notes
+      function: draftReleaseNotes
+      actionVerb: GET
+      description: |
+        Drafts markdown release notes for a Jira release from its finished issues, grouped into new features,
+        improvements and bug fixes, and lists open issues that are not included.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key.
+        version:
+          title: Version
+          type: string
+          required: false
+          description: The fix version name. Leave empty for the next unreleased version.
+    - key: list-project-releases
+      name: List project releases
+      function: listProjectReleases
+      actionVerb: GET
+      description: |
+        Lists the versions (releases) of a Jira project with their release dates and whether they are released.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key.
+    - key: record-release-decision
+      name: Record go/no-go decision
+      function: recordReleaseDecision
+      actionVerb: CREATE
+      description: |
+        Records the team's go/no-go decision for a Jira release with the reason and a snapshot of the evidence at that
+        moment. Only use when the user explicitly states the decision.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key.
+        version:
+          title: Version
+          type: string
+          required: true
+          description: The fix version name.
+        decision:
+          title: Decision
+          type: string
+          required: true
+          description: One of GO, NO_GO or DELAY.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: Why the team made this decision, in the user's own words.
+    - key: get-release-decisions
+      name: Get past go/no-go decisions
+      function: getReleaseDecisions
+      actionVerb: GET
+      description: |
+        Returns previously recorded go/no-go decisions for a Jira project (optionally one version), newest first,
+        with who decided, the reason, and the evidence snapshot at decision time.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key.
+        version:
+          title: Version
+          type: string
+          required: false
+          description: Optional fix version name to filter by.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: checkReleaseReadiness
+      handler: index.checkReleaseReadiness
+    - key: listReleaseBlockers
+      handler: index.listReleaseBlockers
+    - key: draftReleaseNotes
+      handler: index.draftReleaseNotes
+    - key: listProjectReleases
+      handler: index.listProjectReleases
+    - key: recordReleaseDecision
+      handler: index.recordReleaseDecision
+    - key: getReleaseDecisions
+      handler: index.getReleaseDecisions
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: icons
+    path: static/icons
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - storage:app
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
