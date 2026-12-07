@@ -3,7 +3,7 @@
  * and the Rovo/MCP actions, so every surface gives the same answer.
  */
 import { kvs } from '@forge/kvs';
-import { getProject, getVersions, pickVersion, getVersionIssues, getMyself, slimIssues } from './jira';
+import { getProject, getVersions, pickVersion, getVersionIssues, getMyself, slimIssues, moveIssueVersion, MAX_ISSUES } from './jira';
 import { analyzeRelease, buildReleaseNotes } from './analyze';
 
 export async function loadRelease(projectKeyOrName, versionName) {
@@ -25,6 +25,8 @@ export async function loadRelease(projectKeyOrName, versionName) {
 export async function readiness(projectKeyOrName, versionName) {
   const { project, version, issues } = await loadRelease(projectKeyOrName, versionName);
   const result = analyzeRelease(version, issues);
+  // We read at most MAX_ISSUES issues per release; say so instead of pretending.
+  result.truncated = issues.length >= MAX_ISSUES;
   return { projectKey: project.key, projectName: project.name, result, issues: slimIssues(issues) };
 }
 
@@ -83,4 +85,38 @@ export async function recordDecision(projectKeyOrName, versionName, decision, re
   all.unshift(entry);
   await kvs.set(decisionsKey(projectKey), all.slice(0, DECISIONS_LIMIT));
   return { projectKey, entry };
+}
+
+// ---- Descope ------------------------------------------------------------
+/**
+ * Move issues out of a release into another version (default: the next
+ * unreleased version after it). Only issues that are really in the source
+ * version are touched; everything runs with the caller's own permissions.
+ */
+export async function moveIssues(projectKeyOrName, issueKeys, targetVersionName, fromVersionName) {
+  const keys = (Array.isArray(issueKeys) ? issueKeys : String(issueKeys || '').split(/[\s,;]+/))
+    .map((k) => k.trim().toUpperCase())
+    .filter(Boolean);
+  if (!keys.length) throw new Error('Tell me which issue keys to move, for example PAY-12, PAY-13.');
+  const { project, version: from, issues, versions } = await loadRelease(projectKeyOrName, fromVersionName);
+  let to;
+  if (targetVersionName) {
+    to = pickVersion(versions, targetVersionName);
+    if (!to) throw new Error(`No version "${targetVersionName}" in ${project.key}.`);
+  } else {
+    const later = versions
+      .filter((v) => !v.archived && !v.released && v.id !== from.id && (v.releaseDate || '9999') >= (from.releaseDate || ''))
+      .sort((a, b) => (a.releaseDate || '9999').localeCompare(b.releaseDate || '9999'));
+    to = later[0];
+    if (!to) throw new Error(`There is no later unreleased version in ${project.key} to move issues to. Create one first.`);
+  }
+  if (to.id === from.id) throw new Error('Source and target version are the same.');
+  const inFrom = new Set(issues.map((i) => i.key));
+  const moved = [];
+  const skipped = [];
+  for (const k of keys) {
+    if (!inFrom.has(k)) { skipped.push(`${k} (not in ${from.name})`); continue; }
+    try { await moveIssueVersion(k, from.id, to.id); moved.push(k); } catch (e) { skipped.push(e.message); }
+  }
+  return { projectKey: project.key, from: from.name, to: to.name, moved, skipped };
 }

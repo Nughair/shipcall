@@ -9,7 +9,7 @@ const FIELDS = [
   'summary', 'status', 'issuetype', 'priority', 'assignee',
   'updated', 'resolutiondate', 'issuelinks', 'subtasks', 'fixVersions',
 ];
-const MAX_ISSUES = 300;
+export const MAX_ISSUES = 300;
 
 async function jiraJson(res, what) {
   if (!res.ok) {
@@ -104,4 +104,18 @@ export function slimIssues(issues) {
     priority: i.fields.priority?.name,
     assignee: i.fields.assignee?.displayName || null,
   }));
+}
+
+/** Move one issue from one fix version to another (asUser: needs Edit permission). */
+export async function moveIssueVersion(issueKey, fromVersionId, toVersionId) {
+  const update = { fixVersions: [{ remove: { id: String(fromVersionId) } }, { add: { id: String(toVersionId) } }] };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?notifyUsers=false`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ update }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${issueKey}: Jira returned ${res.status} ${text.slice(0, 150)}`);
+  }
 }

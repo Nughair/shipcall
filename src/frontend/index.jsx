@@ -38,12 +38,14 @@ const stat = xcss({
   minWidth: '120px',
 });
 
+const MAX_LINKS = 15;
 const IssueKeys = ({ keys }) =>
   keys?.length ? (
     <Inline space="space.100" shouldWrap>
-      {keys.map((k) => (
+      {keys.slice(0, MAX_LINKS).map((k) => (
         <Link key={k} href={`/browse/${k}`}>{k}</Link>
       ))}
+      {keys.length > MAX_LINKS ? <Text>{`and ${keys.length - MAX_LINKS} more (see the Issues tab)`}</Text> : null}
     </Inline>
   ) : null;
 
@@ -68,6 +70,8 @@ const App = () => {
   const [decision, setDecision] = useState('GO');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [moving, setMoving] = useState(null);
+  const [flash, setFlash] = useState(null);
 
   // Load versions once; default to the next unreleased one.
   useEffect(() => {
@@ -101,7 +105,24 @@ const App = () => {
     setLoading(false);
   }, [version]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setFlash(null); load(); }, [load]);
+
+  // Descope: move issues to the next version, then re-check.
+  const descope = async (keys, stepIndex) => {
+    setMoving(stepIndex);
+    try {
+      const res = await invoke('moveIssues', { version, issueKeys: keys });
+      setFlash(
+        res.moved.length
+          ? `Moved ${res.moved.join(', ')} to ${res.to}.${res.skipped.length ? ` Skipped: ${res.skipped.join('; ')}` : ''}`
+          : `Nothing moved. ${res.skipped.join('; ')}`
+      );
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+    setMoving(null);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -180,6 +201,36 @@ const App = () => {
               <Button appearance="primary" onClick={() => setModalOpen(true)}>Record decision</Button>
             </Inline>
           </Box>
+
+          {r.truncated ? (
+            <SectionMessage appearance="information"><Text>{`Large release: only the first ${r.counts.total} issues were checked.`}</Text></SectionMessage>
+          ) : null}
+          {flash ? (
+            <SectionMessage appearance="success" title="Release updated">
+              <Text>{flash}</Text>
+            </SectionMessage>
+          ) : null}
+
+          {r.pathToGo?.length ? (
+            <Box xcss={stat}>
+              <Stack space="space.150">
+                <Heading size="small">{`Path to GO (${r.pathToGo.length} step${r.pathToGo.length > 1 ? 's' : ''})`}</Heading>
+                {r.pathToGo.map((s, i) => (
+                  <Inline key={`${s.findingId}-${i}`} space="space.150" alignBlock="center" spread="space-between">
+                    <Inline space="space.100" alignBlock="center">
+                      <Lozenge appearance={s.severity === 'blocker' ? 'removed' : 'moved'}>{String(i + 1)}</Lozenge>
+                      <Text>{s.text}</Text>
+                    </Inline>
+                    {s.descope?.length ? (
+                      <Button spacing="compact" onClick={() => descope(s.descope, i)} isDisabled={moving !== null}>
+                        {moving === i ? 'Moving…' : s.descope.length > 3 ? `Move ${s.descope.length} issues to next version` : `Move ${s.descope.join(', ')} to next version`}
+                      </Button>
+                    ) : null}
+                  </Inline>
+                ))}
+              </Stack>
+            </Box>
+          ) : null}
 
           <Inline space="space.200" shouldWrap>
             <Stat label="Issues" value={r.counts.total} />

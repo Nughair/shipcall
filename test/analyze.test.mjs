@@ -83,3 +83,23 @@ test('release notes group done work and list what is left out', () => {
   assert.match(md, /## Bug fixes\n- Fix rounding \(A-2\)/);
   assert.match(md, /still open\): A-3/);
 });
+
+test('path to GO names concrete steps and descope candidates', async () => {
+  const links = [{ type: { name: 'Blocks' }, inwardIssue: { key: 'OPS-7', fields: { status: st('In Progress', 'indeterminate') } } }];
+  const r = analyzeRelease(version, [
+    issue('A-1', { type: 'Bug', priority: 'High', status: st('To Do', 'new') }),
+    issue('A-2', { status: st('In Progress', 'indeterminate'), links }),
+  ], { now: NOW });
+  const texts = r.pathToGo.map((s) => s.text).join('\n');
+  assert.match(texts, /Fix A-1/);
+  assert.match(texts, /Get OPS-7 finished/);
+  assert.deepEqual(r.pathToGo.find((s) => s.findingId === 'hidden-blockers').descope, ['A-2']);
+  assert.match(reportToText(r, 'A'), /Path to GO:\n1\./);
+});
+
+test('long key lists are shortened', async () => {
+  const { fmtKeys } = await import('../src/lib/analyze.js');
+  const ks = Array.from({ length: 25 }, (_, i) => `A-${i + 1}`);
+  assert.equal(fmtKeys(ks, 3), 'A-1, A-2, A-3 and 22 more');
+  assert.equal(fmtKeys(['A-1']), 'A-1');
+});

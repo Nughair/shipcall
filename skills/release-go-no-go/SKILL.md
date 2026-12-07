@@ -19,6 +19,7 @@ your site > Connected apps > ShipCall).
 | `draft-release-notes` | Markdown release notes from finished issues |
 | `record-release-decision` | Save the team's call (GO, NO_GO, DELAY) with a reason and an evidence snapshot |
 | `get-release-decisions` | Read past calls and why they were made |
+| `move-issues-to-version` | Descope: move agreed issues out of the release (default: into the next unreleased version) |
 
 All tools take `projectKey`. `version` is optional for read tools (the next unreleased version is used).
 
@@ -29,9 +30,12 @@ All tools take `projectKey`. `version` is optional for read tools (the next unre
 3. Answer in this order: verdict, blockers (with issue keys), warnings, and what would make it a GO.
 4. Call out **hidden blockers** explicitly: issues outside the release that block work inside it.
    They do not show up on Jira's release page, which is why they get missed.
-5. Only call `record-release-decision` when a human has clearly made the call and given a reason.
+5. Walk the user through the **Path to GO** steps returned by `check-release-readiness`.
+   If they agree to descope specific issues, call `move-issues-to-version` with exactly those keys,
+   then call `check-release-readiness` again and report how the verdict changed.
+6. Only call `record-release-decision` when a human has clearly made the call and given a reason.
    Read the recorded decision back to them.
-6. For "why did we ship with X open?", call `get-release-decisions` and quote the recorded reason
+7. For "why did we ship with X open?", call `get-release-decisions` and quote the recorded reason
    and the evidence snapshot from that day.
 
 ## What the checks mean

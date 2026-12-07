@@ -26,6 +26,9 @@ modules:
         - If the user does not name a version, the tools pick the next unreleased version. Say which version you checked.
         - Only call record-release-decision when the user clearly states a decision (GO, NO_GO or DELAY) and a reason.
           Repeat the decision back after recording it.
+        - After the findings, walk through the "Path to GO" steps from the tool result.
+        - You can descope issues with move-issues-to-version, but only after the user agrees exactly which issues to move.
+          Then run check-release-readiness again and report how the verdict changed.
         - When asked why a past release shipped or was delayed, call get-release-decisions and quote the recorded reason and the evidence snapshot.
         - Keep answers short and practical. Use bullet points for findings.
       conversationStarters:
@@ -33,6 +36,7 @@ modules:
         - What is blocking our next release?
         - Draft release notes for the next version
         - Why did we decide to ship the last release?
+        - What would it take to get the next release to GO?
       actions:
         - check-release-readiness
         - list-release-blockers
@@ -40,6 +44,7 @@ modules:
         - list-project-releases
         - record-release-decision
         - get-release-decisions
+        - move-issues-to-version
   rovo:skill:
     - key: release-go-no-go-skill
       source:
@@ -52,6 +57,7 @@ modules:
           - list-project-releases
           - record-release-decision
           - get-release-decisions
+          - move-issues-to-version
   rovo:mcp:
     - key: shipcall-mcp
       name: ShipCall release go/no-go
@@ -62,6 +68,7 @@ modules:
         - list-project-releases
         - record-release-decision
         - get-release-decisions
+        - move-issues-to-version
   action:
     - key: check-release-readiness
       name: Check release readiness
@@ -175,6 +182,34 @@ modules:
           type: string
           required: false
           description: Optional fix version name to filter by.
+    - key: move-issues-to-version
+      name: Move issues to another version
+      function: moveIssuesToVersion
+      actionVerb: UPDATE
+      description: |
+        Descopes issues from a Jira release by moving their fix version to another version (default: the next
+        unreleased one). Only use after the user explicitly agrees which issues to move.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key.
+        issueKeys:
+          title: Issue keys
+          type: string
+          required: true
+          description: Comma-separated issue keys to move, for example PAY-12, PAY-13.
+        version:
+          title: From version
+          type: string
+          required: false
+          description: The version to move the issues out of. Leave empty for the next unreleased version.
+        targetVersion:
+          title: Target version
+          type: string
+          required: false
+          description: The version to move the issues into. Leave empty for the next unreleased version after the source.
   function:
     - key: resolver
       handler: index.handler
@@ -190,6 +225,8 @@ modules:
       handler: index.recordReleaseDecision
     - key: getReleaseDecisions
       handler: index.getReleaseDecisions
+    - key: moveIssuesToVersion
+      handler: index.moveIssuesToVersion
 resources:
   - key: main
     path: src/frontend/index.jsx
@@ -198,6 +235,7 @@ resources:
 permissions:
   scopes:
     - read:jira-work
+    - write:jira-work
     - read:jira-user
     - storage:app
 app:

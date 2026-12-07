@@ -71,6 +71,10 @@ const addedToVersionAt = (issue, versionName) => {
 
 const keys = (issues) => issues.map((i) => i.key);
 
+/** "A-1, A-2, A-3 and 12 more" - keeps agent answers and UI text readable on big releases. */
+export const fmtKeys = (list, max = 10) =>
+  list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`;
+
 /**
  * Main entry point.
  * @param {object} version  Jira version (name, releaseDate, released, startDate)
@@ -122,7 +126,7 @@ export function analyzeRelease(version, issues, opts = {}) {
       id: 'hidden-blockers',
       severity: 'blocker',
       title: `${hidden.length} release issue${hidden.length > 1 ? 's are' : ' is'} blocked by work outside this release`,
-      detail: hidden.map((h) => `${h.issue} is blocked by ${h.blockedBy} (${h.blockerStatus}), which is not in this version`).join('; '),
+      detail: hidden.slice(0, 8).map((h) => `${h.issue} is blocked by ${h.blockedBy} (${h.blockerStatus}), which is not in this version`).join('; ') + (hidden.length > 8 ? `; and ${hidden.length - 8} more` : ''),
       issues: [...new Set(hidden.flatMap((h) => [h.issue, h.blockedBy]))],
     });
   }
@@ -131,7 +135,7 @@ export function analyzeRelease(version, issues, opts = {}) {
       id: 'internal-blockers',
       severity: 'warning',
       title: `${internal.length} blocking chain${internal.length > 1 ? 's' : ''} inside the release`,
-      detail: internal.map((h) => `${h.issue} waits on ${h.blockedBy}`).join('; '),
+      detail: internal.slice(0, 8).map((h) => `${h.issue} waits on ${h.blockedBy}`).join('; ') + (internal.length > 8 ? `; and ${internal.length - 8} more` : ''),
       issues: [...new Set(internal.flatMap((h) => [h.issue, h.blockedBy]))],
     });
   }
@@ -232,6 +236,7 @@ export function analyzeRelease(version, issues, opts = {}) {
 
   const order = { blocker: 0, warning: 1, info: 2 };
   findings.sort((a, b) => order[a.severity] - order[b.severity]);
+  const pathToGo = buildPathToGo(findings, version?.name, hidden);
 
   return {
     version: { id: version?.id, name: version?.name, releaseDate: version?.releaseDate || null, released: Boolean(version?.released) },
@@ -241,8 +246,55 @@ export function analyzeRelease(version, issues, opts = {}) {
     daysLeft,
     counts: { total: issues.length, done: done.length, open: open.length, blockers, warnings },
     findings,
+    pathToGo,
     generatedAt: new Date(now).toISOString(),
   };
+}
+
+/**
+ * Turn findings into concrete next steps ("path to GO"), blockers first.
+ * Each step names the issues and, where it makes sense, which of them could be
+ * moved out of the release (`descope`) so the UI/agent can offer that action.
+ */
+function buildPathToGo(findings, versionName, hidden = []) {
+  const steps = [];
+  for (const f of findings) {
+    const list = fmtKeys(f.issues, 6);
+    switch (f.id) {
+      case 'critical-bugs':
+        steps.push({ findingId: f.id, severity: f.severity, text: `Fix ${list} before release, or consciously move ${f.issues.length > 1 ? 'them' : 'it'} out of ${versionName}.`, descope: f.issues });
+        break;
+      case 'hidden-blockers':
+        for (const h of hidden.slice(0, 5)) {
+          steps.push({ findingId: f.id, severity: f.severity, text: `Get ${h.blockedBy} finished (it is not in ${versionName}, so nobody is tracking it for this release), or move ${h.issue} to a later version.`, descope: [h.issue] });
+        }
+        break;
+      case 'not-started':
+        steps.push({ findingId: f.id, severity: f.severity, text: `Start ${list} now, or move ${f.issues.length > 1 ? 'them' : 'it'} to the next version.`, descope: f.issues });
+        break;
+      case 'internal-blockers':
+        steps.push({ findingId: f.id, severity: f.severity, text: `Unblock the chain inside the release: ${f.detail}.`, descope: [] });
+        break;
+      case 'stale-in-progress':
+        steps.push({ findingId: f.id, severity: f.severity, text: `Check in with the owners of ${list}: no update for days.`, descope: [] });
+        break;
+      case 'unassigned':
+        steps.push({ findingId: f.id, severity: f.severity, text: `Give ${list} an owner.`, descope: [] });
+        break;
+      case 'done-not-done':
+        steps.push({ findingId: f.id, severity: f.severity, text: `Close the open sub-tasks under ${list}, or reopen the parent.`, descope: [] });
+        break;
+      case 'late-scope':
+        if (f.severity !== 'info') steps.push({ findingId: f.id, severity: f.severity, text: `Make sure late additions ${list} get tested, or move the open ones out.`, descope: [] });
+        break;
+      case 'overdue':
+        steps.push({ findingId: f.id, severity: f.severity, text: 'Release now or set a realistic new release date.', descope: [] });
+        break;
+      default:
+        break;
+    }
+  }
+  return steps;
 }
 
 export const VERDICT_LABEL = { GO: 'GO', CAUTION: 'GO WITH CAUTION', NO_GO: 'NO-GO', EMPTY: 'NOTHING TO SHIP' };
@@ -256,16 +308,22 @@ export function reportToText(result, projectKey) {
     `${r.counts.done}/${r.counts.total} issues done (${r.completion}%). ` +
       (r.version.releaseDate ? `Release date ${r.version.releaseDate}${r.daysLeft !== null ? ` (${r.daysLeft} day(s) left)` : ''}.` : 'No release date.')
   );
+  if (r.truncated) lines.push(`Note: only the first ${r.counts.total} issues of this version were checked.`);
   if (!r.findings.length) lines.push('No risks found.');
   for (const f of r.findings) {
-    lines.push(`- [${f.severity.toUpperCase()}] ${f.title}. ${f.detail}${f.issues.length ? ` Issues: ${f.issues.join(', ')}` : ''}`);
+    lines.push(`- [${f.severity.toUpperCase()}] ${f.title}. ${f.detail}${f.issues.length ? ` Issues: ${fmtKeys(f.issues)}` : ''}`);
+  }
+  if (r.pathToGo?.length) {
+    lines.push('Path to GO:');
+    r.pathToGo.forEach((s, i) => lines.push(`${i + 1}. ${s.text}`));
   }
   return lines.join('\n');
 }
 
 /** Group finished work into release notes (markdown). */
 export function buildReleaseNotes(version, issues, projectKey) {
-  const done = issues.filter((i) => isDone(i) && !isSubtask(i));
+  const byKey = (a, b) => a.key.localeCompare(b.key, undefined, { numeric: true });
+  const done = issues.filter((i) => isDone(i) && !isSubtask(i)).sort(byKey);
   const groups = { 'New features': [], Improvements: [], 'Bug fixes': [], Other: [] };
   for (const i of done) {
     const t = typeName(i).toLowerCase();
@@ -283,7 +341,7 @@ export function buildReleaseNotes(version, issues, projectKey) {
   for (const [title, items] of Object.entries(groups)) {
     if (items.length) out.push('', `## ${title}`, ...items);
   }
-  const leftOut = issues.filter((i) => !isDone(i) && !isSubtask(i));
+  const leftOut = issues.filter((i) => !isDone(i) && !isSubtask(i)).sort(byKey);
   if (leftOut.length) {
     out.push('', `_Not included (still open): ${leftOut.map((i) => i.key).join(', ')}_`);
   }

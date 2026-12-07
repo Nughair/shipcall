@@ -6,8 +6,8 @@
  *    Cursor or any MCP client get exactly the same evidence as the UI.
  */
 import Resolver from '@forge/resolver';
-import { readiness, releaseNotes, listReleases, getDecisions, recordDecision, loadRelease } from './lib/service';
-import { reportToText, VERDICT_LABEL } from './lib/analyze';
+import { readiness, releaseNotes, listReleases, getDecisions, recordDecision, loadRelease, moveIssues } from './lib/service';
+import { reportToText, VERDICT_LABEL, fmtKeys } from './lib/analyze';
 
 // ---------- UI resolver ----------
 const resolver = new Resolver();
@@ -19,6 +19,9 @@ resolver.define('releaseNotes', async (req) => releaseNotes(projectFromContext(r
 resolver.define('decisions', async (req) => getDecisions(projectFromContext(req), req.payload?.version));
 resolver.define('recordDecision', async (req) =>
   recordDecision(projectFromContext(req), req.payload?.version, req.payload?.decision, req.payload?.reason)
+);
+resolver.define('moveIssues', async (req) =>
+  moveIssues(projectFromContext(req), req.payload?.issueKeys, req.payload?.target, req.payload?.version)
 );
 export const handler = resolver.getDefinitions();
 
@@ -49,7 +52,7 @@ export const listReleaseBlockers = safe(async (payload) => {
   if (!blockers.length) return `${projectKey} ${result.version.name}: no blockers. Verdict ${VERDICT_LABEL[result.verdict]}.`;
   return [
     `${projectKey} ${result.version.name}: ${blockers.length} blocker(s).`,
-    ...blockers.map((f) => `- ${f.title}. ${f.detail} Issues: ${f.issues.join(', ')}`),
+    ...blockers.map((f) => `- ${f.title}. ${f.detail} Issues: ${fmtKeys(f.issues)}`),
   ].join('\n');
 });
 
@@ -100,4 +103,12 @@ export const getReleaseDecisions = safe(async (payload) => {
         `${d.snapshot.openIssues} open; blockers: ${d.snapshot.findings.filter((f) => f.severity === 'blocker').map((f) => f.title).join('; ') || 'none'}`
     ),
   ].join('\n');
+});
+
+export const moveIssuesToVersion = safe(async (payload) => {
+  const r = await moveIssues(projectFrom(payload), payload?.issueKeys, payload?.targetVersion, payload?.version);
+  return (
+    `${r.moved.length ? `Moved ${r.moved.join(', ')} from ${r.projectKey} ${r.from} to ${r.to}.` : 'Nothing was moved.'}` +
+    `${r.skipped.length ? ` Skipped: ${r.skipped.join('; ')}.` : ''} Run check-release-readiness again to see the new verdict.`
+  );
 });
