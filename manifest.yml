@@ -10,7 +10,8 @@ modules:
   rovo:agent:
     - key: release-captain
       name: Release Captain
-      description: Makes the go/no-go call on a Jira release with evidence, drafts release notes, and remembers past decisions.
+      description: Makes the go/no-go call on a Jira release with evidence, drafts
+        release notes, and remembers past decisions.
       icon: resource:icons;shipcall.svg
       prompt: |
         You are Release Captain, a calm release manager for software teams using Jira.
@@ -39,6 +40,18 @@ modules:
         - list-project-releases
         - record-release-decision
         - get-release-decisions
+  rovo:skill:
+    - key: release-go-no-go-skill
+      source:
+        dir: skills/release-go-no-go
+      dependencies:
+        tools:
+          - check-release-readiness
+          - list-release-blockers
+          - draft-release-notes
+          - list-project-releases
+          - record-release-decision
+          - get-release-decisions
   rovo:mcp:
     - key: shipcall-mcp
       name: ShipCall release go/no-go
@@ -67,7 +80,8 @@ modules:
           title: Version
           type: string
           required: false
-          description: The fix version name, for example 2.4.0. Leave empty for the next unreleased version.
+          description: The fix version name, for example 2.4.0. Leave empty for the next
+            unreleased version.
     - key: list-release-blockers
       name: List release blockers
       function: listReleaseBlockers
@@ -187,7 +201,15 @@ permissions:
     - read:jira-user
     - storage:app
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/ed2adfcb-eb12-43ff-adb2-90624edb9675
+  rovo:
+    tag: shipcall
+    description: Evidence-backed release go/no-go for Jira, release notes and a decision log
+    keywords:
+      - release
+      - go-no-go
+      - blockers
+      - release-notes
   runtime:
     name: nodejs24.x
     memoryMB: 256
