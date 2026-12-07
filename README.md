@@ -11,6 +11,7 @@ ShipCall answers the question in one place, with evidence:
 - **Every reason, with issue keys**: open high-priority bugs, hidden blockers outside the release,
   unstarted / stale / unassigned work, "Done" stories with open sub-tasks, late scope additions,
   overdue dates.
+- **A path to GO**: concrete next steps, blockers first, with one-click *descope* (move issues to the next version) where that is the sensible fix.
 - **Draft release notes** from finished work only.
 - **A decision log**: when the team makes the call, ShipCall saves the decision, the reason, who made
   it, and a snapshot of the evidence that day. Three weeks later, "why did we ship with PAY-41 open?"
@@ -22,7 +23,8 @@ The same engine is available in three places:
 | --- | --- |
 | Jira project page | `jira:projectPage` UI Kit app: verdict, findings, issues, release notes, decision log |
 | Rovo agent | **Release Captain** (`rovo:agent`) uses ShipCall's actions to answer in Rovo Chat |
-| MCP server | `rovo:mcp` exposes the 6 actions as MCP tools for Rovo Studio agents and for third-party clients (Claude, Cursor, ...) |
+| MCP server | `rovo:mcp` exposes the 7 actions as MCP tools for Rovo Studio agents and for third-party clients (Claude, Cursor, ...) |
+| Rovo skill | `rovo:skill` packages `skills/release-go-no-go/SKILL.md` with its tool dependencies; `app.rovo` metadata (tag `shipcall`) for discovery |
 
 There is no LLM call inside ShipCall. The checks are deterministic and run on live Jira data with the
 current user's permissions (`asUser()`), so an agent can cite them instead of guessing.
@@ -37,6 +39,7 @@ current user's permissions (`asUser()`), so an agent can cite them instead of gu
 | `list-project-releases` | GET | Versions, dates, released or not |
 | `record-release-decision` | CREATE | Save GO / NO_GO / DELAY + reason + evidence snapshot |
 | `get-release-decisions` | GET | Past decisions, newest first |
+| `move-issues-to-version` | UPDATE | Descope agreed issues to another version (default: next unreleased) |
 
 A ready-made agent skill for third-party agents is in [`skills/release-go-no-go/SKILL.md`](skills/release-go-no-go/SKILL.md).
 Drop it into your agent's skills folder and point the agent at the ShipCall MCP endpoint.
@@ -63,7 +66,7 @@ Drop it into your agent's skills folder and point the agent at the ShipCall MCP 
 | No release date | Info |
 
 Verdict: any blocker = NO-GO, only warnings = GO WITH CAUTION, nothing = GO.
-Score: 100 − 25 per blocker − 8 per warning.
+Score: 100 − 25 per blocker − 8 per warning. Releases with more than 300 issues are checked on the first 300 and the result says so.
 
 ## Install (judges / testers)
 
@@ -90,8 +93,8 @@ JIRA_SITE=https://<site>.atlassian.net JIRA_EMAIL=<you> JIRA_API_TOKEN=<token> n
 
 ## Scopes
 
-`read:jira-work`, `read:jira-user` (who recorded a decision), `storage:app` (decision log).
-ShipCall never writes to Jira issues. Data stays in Atlassian (Forge storage); there is no external egress.
+`read:jira-work`, `write:jira-work` (only for the descope action, as the current user), `read:jira-user` (who recorded a decision), `storage:app` (decision log).
+Data stays in Atlassian (Forge storage); there is no external egress. The app is eligible for **Runs on Atlassian**.
 
 ## License
 
