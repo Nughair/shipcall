@@ -15,7 +15,8 @@ ShipCall answers the question in one place, with evidence:
 - **Draft release notes** from finished work only.
 - **A decision log**: when the team makes the call, ShipCall saves the decision, the reason, who made
   it, and a snapshot of the evidence that day. Three weeks later, "why did we ship with PAY-41 open?"
-  has an answer.
+  has an answer. Next time anyone opens the release, ShipCall shows **what changed since that decision**
+  (verdict then vs now, findings resolved, findings new).
 
 The same engine is available in three places:
 
@@ -25,6 +26,10 @@ The same engine is available in three places:
 | Rovo agent | **Release Captain** (`rovo:agent`) uses ShipCall's actions to answer in Rovo Chat |
 | MCP server | `rovo:mcp` exposes the 7 actions as MCP tools for Rovo Studio agents and for third-party clients (Claude, Cursor, ...) |
 | Rovo skill | `rovo:skill` packages `skills/release-go-no-go/SKILL.md` with its tool dependencies; `app.rovo` metadata (tag `shipcall`) for discovery |
+
+**Permission-aware by design.** Every Jira read runs as the asking person (`asUser()`), on every surface.
+The first time someone uses ShipCall, they click **Allow access** once in Jira. If an agent or MCP client calls
+before that, ShipCall answers with exactly how to grant access. It never falls back to the app's broader permissions.
 
 There is no LLM call inside ShipCall. The checks are deterministic and run on live Jira data with the
 current user's permissions (`asUser()`), so an agent can cite them instead of guessing.
