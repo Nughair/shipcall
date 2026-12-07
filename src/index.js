@@ -33,10 +33,18 @@ const projectFrom = (payload) =>
 
 // Actions should answer with a helpful message instead of throwing, so the
 // agent can explain what went wrong (unknown project, no versions, ...).
+// ShipCall always reads Jira as the asking person (asUser). Forge needs that
+// person to grant the app access once; until then asUser() fails with
+// NEEDS_AUTHENTICATION_ERR, and we tell them exactly how to fix it instead of
+// silently falling back to the app's own (broader) permissions.
+const CONSENT_HELP =
+  'ShipCall needs your one-time permission to read Jira as you. Open any Jira project, choose Apps > ShipCall in the sidebar, ' +
+  'click "Allow access", then ask again. (ShipCall never uses broader app permissions to read issues on your behalf.)';
 const safe = (fn) => async (payload) => {
   try {
     return await fn(payload);
   } catch (e) {
+    if (e?.name === 'NEEDS_AUTHENTICATION_ERR' || /Authentication Required/i.test(e?.message || '')) return CONSENT_HELP;
     return `ShipCall could not finish: ${e.message}`;
   }
 };
