@@ -311,7 +311,17 @@ export function reportToText(result, projectKey) {
   if (r.truncated) lines.push(`Note: only the first ${r.counts.total} issues of this version were checked.`);
   if (!r.findings.length) lines.push('No risks found.');
   for (const f of r.findings) {
-    lines.push(`- [${f.severity.toUpperCase()}] ${f.title}. ${f.detail}${f.issues.length ? ` Issues: ${fmtKeys(f.issues)}` : ''}`);
+    const detail = /[.!?]$/.test(f.detail) ? f.detail : `${f.detail}.`;
+    lines.push(`- [${f.severity.toUpperCase()}] ${f.title}. ${detail}${f.issues.length ? ` Issues: ${fmtKeys(f.issues)}` : ''}`);
+  }
+  if (r.sinceDecision) {
+    const d = r.sinceDecision;
+    lines.push(
+      `Since the ${d.decision.replace('_', '-')} decision on ${d.at.slice(0, 10)}${d.by ? ` by ${d.by}` : ''} ("${d.reason}"): ` +
+        `verdict ${VERDICT_LABEL[d.verdictThen]} -> ${VERDICT_LABEL[d.verdictNow]}, score ${d.scoreThen} -> ${d.scoreNow}.` +
+        (d.resolved.length ? ` Resolved: ${d.resolved.join('; ')}.` : '') +
+        (d.appeared.length ? ` New: ${d.appeared.join('; ')}.` : '')
+    );
   }
   if (r.pathToGo?.length) {
     lines.push('Path to GO:');
@@ -347,4 +357,30 @@ export function buildReleaseNotes(version, issues, projectKey) {
   }
   if (!done.length) out.push('', 'Nothing is done in this version yet.');
   return out.join('\n');
+}
+
+/**
+ * What changed since the last recorded decision for this version?
+ * Compares the evidence snapshot saved with the decision to the live result,
+ * so "we decided DELAY because of PAY-10" can be checked against today.
+ */
+export function diffSinceDecision(decision, result) {
+  if (!decision?.snapshot) return null;
+  const idOf = (f) => f.id || f.title;
+  const then = new Map(decision.snapshot.findings.map((f) => [idOf(f), f]));
+  const now = new Map(result.findings.map((f) => [idOf(f), f]));
+  const resolved = [...then.entries()].filter(([k]) => !now.has(k)).map(([, f]) => f.title);
+  const appeared = [...now.entries()].filter(([k]) => !then.has(k)).map(([, f]) => f.title);
+  return {
+    decision: decision.decision,
+    at: decision.at,
+    by: decision.by?.name || null,
+    reason: decision.reason,
+    verdictThen: decision.snapshot.verdict,
+    verdictNow: result.verdict,
+    scoreThen: decision.snapshot.score,
+    scoreNow: result.score,
+    resolved,
+    appeared,
+  };
 }

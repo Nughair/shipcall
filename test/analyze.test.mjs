@@ -103,3 +103,17 @@ test('long key lists are shortened', async () => {
   assert.equal(fmtKeys(ks, 3), 'A-1, A-2, A-3 and 22 more');
   assert.equal(fmtKeys(['A-1']), 'A-1');
 });
+
+test('diff since decision shows resolved and new findings', async () => {
+  const { diffSinceDecision } = await import('../src/lib/analyze.js');
+  const before = analyzeRelease(version, [issue('A-1', { type: 'Bug', priority: 'Highest', status: st('To Do', 'new') })], { now: NOW });
+  const decision = { decision: 'DELAY', at: '2026-12-07T08:00:00Z', by: { name: 'Ana' }, reason: 'A-1 first',
+    snapshot: { verdict: before.verdict, score: before.score, findings: before.findings.map((f) => ({ id: f.id, title: f.title })) } };
+  const after = analyzeRelease(version, [issue('A-1', { type: 'Bug' }), issue('A-2', { status: st('In Progress', 'indeterminate'), assignee: null })], { now: NOW });
+  const d = diffSinceDecision(decision, after);
+  assert.equal(d.verdictThen, 'NO_GO');
+  assert.ok(d.resolved.some((t) => /high-priority bug/.test(t)));
+  assert.ok(d.appeared.some((t) => /no assignee/.test(t)));
+  after.sinceDecision = d;
+  assert.match(reportToText(after, 'A'), /Since the DELAY decision on 2026-12-07 by Ana/);
+});

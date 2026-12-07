@@ -4,7 +4,7 @@
  */
 import { kvs } from '@forge/kvs';
 import { getProject, getVersions, pickVersion, getVersionIssues, getMyself, slimIssues, moveIssueVersion, MAX_ISSUES } from './jira';
-import { analyzeRelease, buildReleaseNotes } from './analyze';
+import { analyzeRelease, buildReleaseNotes, diffSinceDecision } from './analyze';
 
 export async function loadRelease(projectKeyOrName, versionName) {
   const project = await getProject(projectKeyOrName);
@@ -27,6 +27,9 @@ export async function readiness(projectKeyOrName, versionName) {
   const result = analyzeRelease(version, issues);
   // We read at most MAX_ISSUES issues per release; say so instead of pretending.
   result.truncated = issues.length >= MAX_ISSUES;
+  // Compare with the latest recorded decision for this version, if any.
+  const [last] = await getDecisions(project.key, version.name);
+  result.sinceDecision = diffSinceDecision(last, result);
   return { projectKey: project.key, projectName: project.name, result, issues: slimIssues(issues) };
 }
 
@@ -78,7 +81,7 @@ export async function recordDecision(projectKeyOrName, versionName, decision, re
       score: result.score,
       completion: result.completion,
       openIssues: result.counts.open,
-      findings: result.findings.map((f) => ({ severity: f.severity, title: f.title, issues: f.issues })),
+      findings: result.findings.map((f) => ({ id: f.id, severity: f.severity, title: f.title, issues: f.issues })),
     },
   };
   const all = (await kvs.get(decisionsKey(projectKey))) || [];

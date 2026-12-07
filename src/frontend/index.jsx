@@ -130,7 +130,7 @@ const App = () => {
       await invoke('recordDecision', { version, decision, reason });
       setModalOpen(false);
       setReason('');
-      setDecisions((await invoke('decisions', { version })) || []);
+      await load();
     } catch (e) {
       setError(e.message);
     }
@@ -208,6 +208,21 @@ const App = () => {
           {flash ? (
             <SectionMessage appearance="success" title="Release updated">
               <Text>{flash}</Text>
+            </SectionMessage>
+          ) : null}
+
+          {r.sinceDecision ? (
+            <SectionMessage
+              appearance="discovery"
+              title={`Since the ${DECISION_LABEL[r.sinceDecision.decision]} decision on ${r.sinceDecision.at.slice(0, 10)}${r.sinceDecision.by ? ` by ${r.sinceDecision.by}` : ''}`}
+            >
+              <Stack space="space.075">
+                <Text>{`Reason then: "${r.sinceDecision.reason}"`}</Text>
+                <Text>{`Verdict ${VERDICT[r.sinceDecision.verdictThen].label} → ${VERDICT[r.sinceDecision.verdictNow].label}, score ${r.sinceDecision.scoreThen} → ${r.sinceDecision.scoreNow}`}</Text>
+                {r.sinceDecision.resolved.length ? <Text>{`Resolved since then: ${r.sinceDecision.resolved.join('; ')}`}</Text> : null}
+                {r.sinceDecision.appeared.length ? <Text>{`New since then: ${r.sinceDecision.appeared.join('; ')}`}</Text> : null}
+                {!r.sinceDecision.resolved.length && !r.sinceDecision.appeared.length ? <Text>No change in the findings since the decision.</Text> : null}
+              </Stack>
             </SectionMessage>
           ) : null}
 
